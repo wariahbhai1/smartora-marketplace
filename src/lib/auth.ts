@@ -1,0 +1,184 @@
+import { cookies } from 'next/headers';
+import { and, eq, gt } from 'drizzle-orm';
+import { getDb } from '@/db';
+import { sessions, users } from '@/db/schema';
+
+export const SESSION_COOKIE_NAME = 'smartora_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function getSessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('SESSION_SECRET must be set to at least 32 characters in production.');
+    }
+    return 'dev-only-smartora-session-secret-change-in-production-32chars';
+  }
+  return secret;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let index = 0; index < a.length; index += 1) {
+    diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  }
+  return diff === 0;
+}
+
+export async function hashPassword(
+  password: string,
+  existingSaltHex?: string
+): Promise<{ hashHex: string; saltHex: string }> {
+  const saltBytes = existingSaltHex
+    ? hexToBytes(existingSaltHex)
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 100_000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return {
+    hashHex: bytesToHex(new Uint8Array(derivedBits)),
+    saltHex: bytesToHex(saltBytes),
+  };
+}
+
+export async function verifyPassword(
+  password: string,
+  storedHashHex: string,
+  storedSaltHex: string
+): Promise<boolean> {
+  const { hashHex } = await hashPassword(password, storedSaltHex);
+  return timingSafeEqualHex(hashHex, storedHashHex);
+}
+
+async function signValue(rawToken: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(getSessionSecret()),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawToken));
+  return bytesToHex(new Uint8Array(signature));
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+export async function createUserSession(userId: string): Promise<void> {
+  const db = getDb();
+  const rawToken = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  const signedCookieValue = `${rawToken}.${await signValue(rawToken)}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+  await db.insert(sessions).values({
+    id: crypto.randomUUID(),
+    userId,
+    tokenHash: await sha256Hex(rawToken),
+    expiresAt: expiresAt.toISOString(),
+    createdAt: now.toISOString(),
+  });
+
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, signedCookieValue, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    expires: expiresAt,
+  });
+}
+
+export async function clearUserSession(): Promise<void> {
+  const cookieStore = await cookies();
+  const rawCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (rawCookie) {
+    const [rawToken] = rawCookie.split('.');
+    if (rawToken) {
+      try {
+        await getDb().delete(sessions).where(eq(sessions.tokenHash, await sha256Hex(rawToken)));
+      } catch {
+        // Clear the browser cookie even if revocation storage is temporarily unavailable.
+      }
+    }
+  }
+  cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'BUYER' | 'SELLER' | 'ADMIN';
+  countryCode: string;
+  preferredCurrency: string;
+}
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  try {
+    const cookieStore = await cookies();
+    const signedCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!signedCookie) return null;
+
+    const [rawToken, providedSignature] = signedCookie.split('.');
+    if (!rawToken || !providedSignature) return null;
+    if (!timingSafeEqualHex(providedSignature, await signValue(rawToken))) return null;
+
+    const tokenHash = await sha256Hex(rawToken);
+    const rows = await getDb()
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        role: users.role,
+        countryCode: users.countryCode,
+        preferredCurrency: users.preferredCurrency,
+        isActive: users.isActive,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, new Date().toISOString())))
+      .limit(1);
+
+    const user = rows[0];
+    if (!user || !user.isActive) return null;
+
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role as SessionUser['role'],
+      countryCode: user.countryCode,
+      preferredCurrency: user.preferredCurrency,
+    };
+  } catch {
+    return null;
+  }
+}
