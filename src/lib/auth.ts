@@ -47,6 +47,8 @@ export async function hashPassword(
   const saltBytes = existingSaltHex
     ? hexToBytes(existingSaltHex)
     : crypto.getRandomValues(new Uint8Array(16));
+  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
+  new Uint8Array(saltBuffer).set(saltBytes);
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password),
@@ -55,7 +57,7 @@ export async function hashPassword(
     ['deriveBits']
   );
   const derivedBits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: saltBytes, iterations: 100_000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: saltBuffer, iterations: 100_000, hash: 'SHA-256' },
     keyMaterial,
     256
   );
