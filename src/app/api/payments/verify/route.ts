@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { inventory, orderItems, orders, payments, products } from '@/db/schema';
+import { inventory, orderItems, orders, payments } from '@/db/schema';
 import { AuthError, recordAuditLog, requireSession } from '@/lib/dal';
 
-type PaymentMode = 'TEST_MODE';
-
+/** Test payment verification is an explicit opt-in and is never a gateway verifier. */
 function isTestPaymentModeEnabled(): boolean {
-  // Deliberately fail closed in every environment unless explicitly opted in.
   return process.env.PAYMENT_MODE === 'TEST';
 }
 
 export async function POST(req: NextRequest) {
+  // Fail closed before parsing or touching payment state in every environment.
   if (!isTestPaymentModeEnabled()) {
     return NextResponse.json(
       { error: 'Payment verification is disabled. PAYMENT_MODE=TEST is required.' },
@@ -70,6 +69,7 @@ export async function POST(req: NextRequest) {
     const items = await db
       .select({
         id: orderItems.id,
+        productId: orderItems.productId,
         sellerId: orderItems.sellerId,
         productType: orderItems.productType,
         inventoryId: orderItems.inventoryId,
@@ -83,13 +83,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Order has no items.' }, { status: 409 });
     }
 
-    const now = new Date().toISOString();
     const binding = (globalThis as unknown as { DB?: D1Database }).DB;
     if (!binding) throw new Error('Cloudflare D1 binding "DB" is not configured.');
-
-    // Every statement is submitted in one D1 batch (an atomic transaction).
-    // The unique indexes in drizzle/0001_payment_idempotency.sql make retries and
-    // concurrent verification attempts fail/roll back instead of duplicating credits.
+    const now = new Date().toISOString();
     const statements: D1PreparedStatement[] = [
       binding
         .prepare("UPDATE payments SET status = 'VERIFIED', updated_at = ? WHERE id = ? AND order_id = ? AND status = 'INITIATED' AND provider = 'TEST_MODE'")
@@ -99,38 +95,36 @@ export async function POST(req: NextRequest) {
         .bind(now, order.id, user.id),
     ];
 
-    // Physical stock is deducted only as part of successful payment verification.
-    // Ensure checkout does not also deduct it; it may validate availability/reserve separately.
-    for (const item of items) {
-      if (item.productType !== 'PHYSICAL') continue;
-      if (!item.inventoryId) {
-        return NextResponse.json({ error: 'Physical order item is missing its inventory selection.' }, { status: 409 });
-      }
-      const [inv] = await db
-        .select({ id: inventory.id })
-        .from(inventory)
-        .where(and(eq(inventory.id, item.inventoryId), eq(inventory.productId, (await db
-          .select({ productId: orderItems.productId })
-          .from(orderItems)
-          .where(eq(orderItems.id, item.id))
-          .limit(1))[0]?.productId ?? '')))
-        .limit(1);
-      if (!inv) {
-        return NextResponse.json({ error: 'Order inventory selection is no longer valid.' }, { status: 409 });
-      }
-      statements.push(
-        binding
-          .prepare('UPDATE inventory SET stock_quantity = CASE WHEN stock_quantity >= ? THEN stock_quantity - ? ELSE NULL END, updated_at = ? WHERE id = ?')
-          .bind(item.quantity, item.quantity, now, item.inventoryId)
-      );
-    }
-
     const sellerNets = new Map<string, number>();
     for (const item of items) {
-      // Fixed platform commission for this test-mode flow: 10% (1000 basis points).
+      if (item.productType === 'PHYSICAL') {
+        if (!item.inventoryId) {
+          return NextResponse.json({ error: 'Physical order item is missing its inventory selection.' }, { status: 409 });
+        }
+        const [inv] = await db
+          .select({ id: inventory.id })
+          .from(inventory)
+          .where(and(eq(inventory.id, item.inventoryId), eq(inventory.productId, item.productId)))
+          .limit(1);
+        if (!inv) {
+          return NextResponse.json({ error: 'Order inventory selection is invalid.' }, { status: 409 });
+        }
+
+        // If stock is insufficient, NULL violates the NOT NULL constraint and D1
+        // rolls back the entire batch, including payment/order status and ledger writes.
+        statements.push(
+          binding
+            .prepare('UPDATE inventory SET stock_quantity = CASE WHEN stock_quantity >= ? THEN stock_quantity - ? ELSE NULL END, updated_at = ? WHERE id = ?')
+            .bind(item.quantity, item.quantity, now, item.inventoryId)
+        );
+      }
+
+      // Test-mode commission is fixed at 10% (1000 basis points), independent of
+      // seller/category overrides; production settlement must use verified webhooks.
       const feeMinor = Math.round((item.lineTotalMinor * 1000) / 10_000);
       const sellerNetMinor = item.lineTotalMinor - feeMinor;
       sellerNets.set(item.sellerId, (sellerNets.get(item.sellerId) ?? 0) + sellerNetMinor);
+
       statements.push(
         binding
           .prepare("INSERT INTO commissions (id, order_id, order_item_id, seller_id, commission_rate_bps, gross_minor, platform_fee_minor, seller_net_minor, status, created_at) VALUES (?, ?, ?, ?, 1000, ?, ?, ?, 'RECORDED', ?)")
@@ -146,16 +140,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // D1 batch is atomic. The migration's unique indexes on commission order_item_id
+    // and seller ledger (order_id, seller_id, entry_type) make concurrent retries roll
+    // back in full instead of double-decrementing stock or duplicating seller credits.
     await binding.batch(statements);
 
-    await recordAuditLog({
-      actorUserId: user.id,
-      action: 'PAYMENT_VERIFIED_ORDER_PAID',
-      targetType: 'PAYMENT',
-      targetId: payment.id,
-      metadata: { orderId: order.id, amountMinor: payment.amountMinor, mode: 'TEST_MODE' satisfies PaymentMode },
-      ipAddress: req.headers.get('x-forwarded-for') ?? 'unknown',
-    });
+    // Audit logging is intentionally outside the settlement transaction; it must not
+    // be allowed to leave a partially settled order, and settlement is already durable.
+    try {
+      await recordAuditLog({
+        actorUserId: user.id,
+        action: 'PAYMENT_VERIFIED_ORDER_PAID',
+        targetType: 'PAYMENT',
+        targetId: payment.id,
+        metadata: { orderId: order.id, amountMinor: payment.amountMinor, mode: 'TEST_MODE' },
+        ipAddress: req.headers.get('x-forwarded-for') ?? 'unknown',
+      });
+    } catch (auditError) {
+      console.error('Payment verification audit log failed:', auditError);
+    }
 
     return NextResponse.json({
       ok: true,
@@ -169,6 +172,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     console.error('POST /api/payments/verify error:', err);
-    return NextResponse.json({ error: 'Payment verification failed; no changes were committed.' }, { status: 500 });
+    return NextResponse.json({ error: 'Payment verification failed; no settlement changes were committed.' }, { status: 500 });
   }
 }
