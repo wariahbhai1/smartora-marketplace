@@ -11,8 +11,13 @@ const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(180),
   password: z.string().min(8).max(128),
+  confirmPassword: z.string().optional(),
   countryCode: z.string().trim().min(2).max(5).default('IN'),
   preferredCurrency: z.enum(['INR', 'USD', 'AED', 'SAR']).default('INR'),
+}).superRefine((value, context) => {
+  if (value.confirmPassword !== undefined && value.confirmPassword !== value.password) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['confirmPassword'], message: 'Passwords do not match.' });
+  }
 });
 
 export async function POST(req: NextRequest) {
@@ -26,10 +31,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const parsed = registerSchema.safeParse(await req.json());
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+    }
+    const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Please provide a valid name, email, and password (8–128 characters).' },
+        { error: 'Please provide a valid name, email, matching password (8–128 characters), and country.' },
         { status: 400 }
       );
     }
@@ -41,7 +52,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'An account with this email already exists.' }, { status: 409 });
     }
 
-    // Public sign-up must never grant privileged roles. Provision administrators out-of-band.
     const { hashHex, saltHex } = await hashPassword(parsed.data.password);
     const now = new Date().toISOString();
     const userId = crypto.randomUUID();
@@ -72,6 +82,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      redirectTo: '/buyer/dashboard',
       user: { id: userId, email, fullName, role: 'BUYER', preferredCurrency: parsed.data.preferredCurrency },
     }, { status: 201 });
   } catch (error) {

@@ -5,6 +5,11 @@ import { sessions, users } from '@/db/schema';
 
 export const SESSION_COOKIE_NAME = 'smartora_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+type UserRole = 'BUYER' | 'SELLER' | 'ADMIN';
+
+function isUserRole(role: string): role is UserRole {
+  return role === 'BUYER' || role === 'SELLER' || role === 'ADMIN';
+}
 
 function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -24,6 +29,7 @@ function bytesToHex(bytes: Uint8Array): string {
 }
 
 function hexToBytes(hex: string): Uint8Array {
+  if (hex.length % 2 !== 0 || !/^[0-9a-f]*$/i.test(hex)) return new Uint8Array();
   const bytes = new Uint8Array(hex.length / 2);
   for (let index = 0; index < bytes.length; index += 1) {
     bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
@@ -47,6 +53,8 @@ export async function hashPassword(
   const saltBytes = existingSaltHex
     ? hexToBytes(existingSaltHex)
     : crypto.getRandomValues(new Uint8Array(16));
+  if (saltBytes.byteLength === 0) throw new Error('Password salt is invalid.');
+  // Keep the salt backed by a concrete ArrayBuffer for Web Crypto's BufferSource type.
   const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
   new Uint8Array(saltBuffer).set(saltBytes);
   const keyMaterial = await crypto.subtle.importKey(
@@ -72,6 +80,9 @@ export async function verifyPassword(
   storedHashHex: string,
   storedSaltHex: string
 ): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/i.test(storedHashHex) || !/^[0-9a-f]{32}$/i.test(storedSaltHex)) {
+    return false;
+  }
   const { hashHex } = await hashPassword(password, storedSaltHex);
   return timingSafeEqualHex(hashHex, storedHashHex);
 }
@@ -138,9 +149,10 @@ export interface SessionUser {
   id: string;
   email: string;
   fullName: string;
-  role: 'BUYER' | 'SELLER' | 'ADMIN';
+  role: UserRole;
   countryCode: string;
   preferredCurrency: string;
+  phone: string | null;
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
@@ -149,8 +161,8 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     const signedCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     if (!signedCookie) return null;
 
-    const [rawToken, providedSignature] = signedCookie.split('.');
-    if (!rawToken || !providedSignature) return null;
+    const [rawToken, providedSignature, ...extraParts] = signedCookie.split('.');
+    if (!rawToken || !providedSignature || extraParts.length > 0) return null;
     if (!timingSafeEqualHex(providedSignature, await signValue(rawToken))) return null;
 
     const tokenHash = await sha256Hex(rawToken);
@@ -162,6 +174,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
         role: users.role,
         countryCode: users.countryCode,
         preferredCurrency: users.preferredCurrency,
+        phone: users.phone,
         isActive: users.isActive,
       })
       .from(sessions)
@@ -170,15 +183,16 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
       .limit(1);
 
     const user = rows[0];
-    if (!user || !user.isActive) return null;
+    if (!user || !user.isActive || !isUserRole(user.role)) return null;
 
     return {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
-      role: user.role as SessionUser['role'],
+      role: user.role,
       countryCode: user.countryCode,
       preferredCurrency: user.preferredCurrency,
+      phone: user.phone,
     };
   } catch {
     return null;
