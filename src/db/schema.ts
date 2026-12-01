@@ -322,3 +322,24 @@ export const auditLogs = sqliteTable('audit_logs', {
   ipAddress: text('ip_address'),
   createdAt: text('created_at').notNull(),
 });
+
+// 21. Cart Items
+export const cartItems = sqliteTable('cart_items', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  productId: text('product_id')
+    .notNull()
+    .references(() => products.id, { onDelete: 'cascade' }),
+  inventoryId: text('inventory_id'),
+  quantity: integer('quantity').notNull().default(1),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// 22. Platform Settings
+export const platformSettings = sqliteTable('platform_settings', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
