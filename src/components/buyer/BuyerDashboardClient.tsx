@@ -22,6 +22,23 @@ interface TicketSummary {
   createdAt: string;
 }
 
+type Currency = 'INR' | 'USD' | 'AED' | 'SAR';
+type SupportTicketResponse = { ok: true; id: string } | { error: string };
+
+function isSupportedCurrency(value: string): value is Currency {
+  return value === 'INR' || value === 'USD' || value === 'AED' || value === 'SAR';
+}
+
+function isSupportTicketResponse(value: unknown): value is SupportTicketResponse {
+  if (typeof value !== 'object' || value === null) return false;
+
+  if ('ok' in value && value.ok === true && 'id' in value && typeof value.id === 'string') {
+    return true;
+  }
+
+  return 'error' in value && typeof value.error === 'string';
+}
+
 export default function BuyerDashboardClient({
   user,
   initialOrders,
@@ -41,8 +58,8 @@ export default function BuyerDashboardClient({
   const [fullName, setFullName] = useState(user.fullName);
   const [phone, setPhone] = useState(user.phone ?? '');
   const [countryCode, setCountryCode] = useState(user.countryCode);
-  const [preferredCurrency, setPreferredCurrency] = useState<'INR' | 'USD' | 'AED' | 'SAR'>(
-    (user.preferredCurrency as 'INR' | 'USD' | 'AED' | 'SAR') ?? 'INR'
+  const [preferredCurrency, setPreferredCurrency] = useState<Currency>(
+    isSupportedCurrency(user.preferredCurrency) ? user.preferredCurrency : 'INR'
   );
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
@@ -70,24 +87,35 @@ export default function BuyerDashboardClient({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ subject, message }),
     });
-    const data = await res.json();
-    if (res.ok) {
-      setTickets((prev) => [
-        {
-          id: data.id,
-          subject,
-          message,
-          status: 'OPEN',
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-      setSubject('');
-      setMessage('');
-      setTicketMsg('Support ticket opened.');
-    } else {
-      setTicketMsg(data.error || 'Failed to create ticket.');
+    const data: unknown = await res.json();
+    if (!isSupportTicketResponse(data)) {
+      setTicketMsg('Failed to create ticket.');
+      return;
     }
+
+    if (!res.ok) {
+      setTicketMsg('error' in data ? data.error : 'Failed to create ticket.');
+      return;
+    }
+
+    if (!('id' in data)) {
+      setTicketMsg('Failed to create ticket.');
+      return;
+    }
+
+    setTickets((prev) => [
+      {
+        id: data.id,
+        subject,
+        message,
+        status: 'OPEN',
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+    setSubject('');
+    setMessage('');
+    setTicketMsg('Support ticket opened.');
   };
 
   return (
@@ -145,9 +173,11 @@ export default function BuyerDashboardClient({
           </select>
           <select
             value={preferredCurrency}
-            onChange={(e) =>
-              setPreferredCurrency(e.target.value as 'INR' | 'USD' | 'AED' | 'SAR')
-            }
+            onChange={(e) => {
+              if (isSupportedCurrency(e.target.value)) {
+                setPreferredCurrency(e.target.value);
+              }
+            }}
             className="bg-obsidian border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white"
           >
             <option value="INR">INR (₹)</option>
