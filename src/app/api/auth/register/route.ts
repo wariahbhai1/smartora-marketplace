@@ -11,11 +11,11 @@ const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(180),
   password: z.string().min(8).max(128),
-  confirmPassword: z.string().optional(),
+  confirmPassword: z.string().min(1),
   countryCode: z.string().trim().min(2).max(5).default('IN'),
   preferredCurrency: z.enum(['INR', 'USD', 'AED', 'SAR']).default('INR'),
 }).superRefine((value, context) => {
-  if (value.confirmPassword !== undefined && value.confirmPassword !== value.password) {
+  if (value.confirmPassword !== value.password) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['confirmPassword'], message: 'Passwords do not match.' });
   }
 });

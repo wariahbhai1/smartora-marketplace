@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/db';
 import { sellers, stores, users } from '@/db/schema';
-import { createUserSession, hashPassword } from '@/lib/auth';
+import { prepareUserSession, hashPassword } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordAuditLog } from '@/lib/dal';
 
@@ -56,9 +56,10 @@ export async function POST(req: NextRequest) {
     const sellerId = crypto.randomUUID();
     const storeId = crypto.randomUUID();
     const { hashHex, saltHex } = await hashPassword(parsed.data.password);
+    const preparedSession = await prepareUserSession(userId);
     const now = new Date().toISOString();
 
-    // A single D1 batch ensures the user, seller profile, and store are created together.
+    // D1 batch is atomic: account, seller, store, and session rows commit together.
     await db.batch([
       db.insert(users).values({
         id: userId,
@@ -94,9 +95,10 @@ export async function POST(req: NextRequest) {
         createdAt: now,
         updatedAt: now,
       }),
+      preparedSession.insert,
     ]);
+    preparedSession.setCookie();
 
-    await createUserSession(userId);
     await recordAuditLog({
       actorUserId: userId,
       action: 'SELLER_REGISTERED',

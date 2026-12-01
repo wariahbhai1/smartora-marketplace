@@ -104,29 +104,39 @@ async function sha256Hex(value: string): Promise<string> {
   return bytesToHex(new Uint8Array(digest));
 }
 
-export async function createUserSession(userId: string): Promise<void> {
+/** Prepare the database insert and cookie before committing a multi-row registration batch. */
+export async function prepareUserSession(userId: string) {
   const db = getDb();
   const rawToken = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
   const signedCookieValue = `${rawToken}.${await signValue(rawToken)}`;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-
-  await db.insert(sessions).values({
-    id: crypto.randomUUID(),
-    userId,
-    tokenHash: await sha256Hex(rawToken),
-    expiresAt: expiresAt.toISOString(),
-    createdAt: now.toISOString(),
-  });
-
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, signedCookieValue, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    expires: expiresAt,
-  });
+
+  return {
+    insert: db.insert(sessions).values({
+      id: crypto.randomUUID(),
+      userId,
+      tokenHash: await sha256Hex(rawToken),
+      expiresAt: expiresAt.toISOString(),
+      createdAt: now.toISOString(),
+    }),
+    setCookie() {
+      cookieStore.set(SESSION_COOKIE_NAME, signedCookieValue, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        expires: expiresAt,
+      });
+    },
+  };
+}
+
+export async function createUserSession(userId: string): Promise<void> {
+  const preparedSession = await prepareUserSession(userId);
+  await getDb().batch([preparedSession.insert]);
+  preparedSession.setCookie();
 }
 
 export async function clearUserSession(): Promise<void> {
