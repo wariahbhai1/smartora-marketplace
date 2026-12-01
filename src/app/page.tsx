@@ -1,133 +1,32 @@
-const highlights = [
-  {
-    number: '01',
-    title: 'Considered design',
-    description: 'A refined, effortless experience from the first look to the final detail.',
-  },
-  {
-    number: '02',
-    title: 'Curated discovery',
-    description: 'Explore a world of exceptional products, all in one destination.',
-  },
-  {
-    number: '03',
-    title: 'Made for what’s next',
-    description: 'A thoughtful marketplace designed to grow with your ambitions.',
-  },
-];
+'use client';
+
+import React, { useState } from 'react';
+import { ArrowRight, CheckCircle2, Globe, ShieldCheck, Sparkles } from 'lucide-react';
+import Navbar from '@/components/Navbar';
+import CartDrawer from '@/components/CartDrawer';
+import ProductCard from '@/components/ProductCard';
+import AuthModal from '@/components/AuthModal';
+import { CATEGORIES, DEMO_PRODUCTS, FEATURED_BRANDS } from '@/data/storefront';
+import { useStore } from '@/context/StoreContext';
 
 export default function HomePage() {
-  return (
-    <main className="overflow-hidden">
-      <header className="relative z-10 border-b border-white/10">
-        <nav
-          aria-label="Main navigation"
-          className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5 lg:px-8"
-        >
-          <a href="#home" className="font-display text-xl font-bold tracking-[0.2em] text-white">
-            SMARTORA<span className="text-gold">.</span>
-          </a>
-          <a
-            href="#discover"
-            className="rounded-full border border-gold/50 px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-gold transition hover:bg-gold hover:text-obsidian"
-          >
-            Discover
-          </a>
-        </nav>
-      </header>
+  const { setAuthModal, notify, searchQuery } = useStore();
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [email, setEmail] = useState('');
+  const visibleProducts = DEMO_PRODUCTS.filter((item) => (selectedCategory === 'ALL' || item.category === selectedCategory) && (!searchQuery.trim() || `${item.title} ${item.brand} ${item.category}`.toLowerCase().includes(searchQuery.trim().toLowerCase())));
+  const digitalProducts = DEMO_PRODUCTS.filter((p) => p.productType === 'DIGITAL');
+  const luxuryProducts = DEMO_PRODUCTS.filter((p) => p.badge === 'LUXURY' || p.priceINR >= 18000);
+  const handleNewsletter = (e: React.FormEvent) => { e.preventDefault(); if (!email.trim()) return; notify(`Subscribed ${email.trim()} to SMARTORA dispatch (Demo).`); setEmail(''); };
 
-      <section id="home" className="relative isolate">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-40 -top-32 -z-10 h-[34rem] w-[34rem] rounded-full bg-gold/10 blur-[120px]"
-        />
-        <div className="mx-auto grid min-h-[660px] max-w-7xl items-center gap-14 px-6 py-24 lg:grid-cols-12 lg:px-8 lg:py-28">
-          <div className="lg:col-span-7">
-            <p className="mb-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.28em] text-gold">
-              <span className="h-px w-9 bg-gold" />
-              A new standard in discovery
-            </p>
-            <h1 className="max-w-3xl font-display text-5xl font-medium leading-[1.08] tracking-tight text-white sm:text-6xl lg:text-7xl">
-              Everything you seek.
-              <span className="mt-2 block italic text-gold">Smarter, by design.</span>
-            </h1>
-            <p className="mt-8 max-w-xl text-base leading-7 text-silver sm:text-lg">
-              Welcome to a more considered marketplace. Discover exceptional finds and thoughtful
-              essentials in one beautifully simple destination.
-            </p>
-            <div className="mt-10 flex flex-wrap items-center gap-4">
-              <a
-                href="#discover"
-                className="inline-flex items-center gap-3 rounded-full bg-gold px-7 py-3.5 text-sm font-bold text-obsidian transition hover:bg-gold-soft"
-              >
-                Explore SMARTORA <span aria-hidden="true">↗</span>
-              </a>
-              <span className="text-xs tracking-wide text-silver">A marketplace in the making</span>
-            </div>
-          </div>
-
-          <div className="relative mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
-            <div className="absolute inset-5 rounded-[2rem] border border-gold/20" />
-            <div className="relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-[1.7rem] border border-white/10 bg-gradient-to-br from-[#252116] via-charcoal to-[#101010] p-8 shadow-glow sm:p-10">
-              <div aria-hidden="true" className="absolute inset-0 opacity-30">
-                <div className="absolute -right-12 top-16 h-64 w-64 rounded-full border border-gold/30" />
-                <div className="absolute -right-2 top-26 h-52 w-52 rounded-full border border-gold/20" />
-                <div className="absolute -right-20 top-8 h-80 w-80 rounded-full border border-gold/10" />
-              </div>
-              <div className="relative flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.24em] text-gold">
-                <span>SMARTORA</span>
-                <span>EST. 2026</span>
-              </div>
-              <div className="relative">
-                <p className="mb-3 text-xs uppercase tracking-[0.25em] text-silver">The art of more</p>
-                <p className="font-display text-4xl leading-tight text-white sm:text-5xl">
-                  Find your
-                  <br />
-                  <span className="italic text-gold">next favorite.</span>
-                </p>
-              </div>
-              <div className="relative flex items-end justify-between border-t border-white/15 pt-5">
-                <span className="max-w-[13rem] text-xs leading-5 text-silver">
-                  A world of possibility, thoughtfully brought together.
-                </span>
-                <span aria-hidden="true" className="text-2xl text-gold">✳</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="discover" className="border-y border-white/10 bg-white/[0.02]">
-        <div className="mx-auto max-w-7xl px-6 py-20 lg:px-8 lg:py-24">
-          <div className="mb-12 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold">Our promise</p>
-              <h2 className="mt-3 font-display text-3xl text-white sm:text-4xl">A better way to browse.</h2>
-            </div>
-            <p className="max-w-md text-sm leading-6 text-silver">
-              SMARTORA is taking shape around the things that matter: clarity, quality, and the joy
-              of finding something just right.
-            </p>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-3">
-            {highlights.map((item) => (
-              <article key={item.number} className="rounded-2xl border border-white/10 bg-charcoal/70 p-7 sm:p-8">
-                <span className="font-display text-sm italic text-gold">{item.number}</span>
-                <h3 className="mt-7 font-display text-xl text-white">{item.title}</h3>
-                <p className="mt-3 text-sm leading-6 text-silver">{item.description}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <footer className="mx-auto flex max-w-7xl flex-col gap-3 px-6 py-8 text-xs text-silver sm:flex-row sm:items-center sm:justify-between lg:px-8">
-        <a href="#home" className="font-display font-bold tracking-[0.18em] text-white">
-          SMARTORA<span className="text-gold">.</span>
-        </a>
-        <p>© {new Date().getFullYear()} SMARTORA. A marketplace in the making.</p>
-      </footer>
-    </main>
-  );
+  return <div className="flex min-h-screen flex-col bg-obsidian text-white"><Navbar /><CartDrawer /><AuthModal /><main className="flex-1">
+    <section id="home" className="relative overflow-hidden border-b border-white/10 py-20 lg:py-28"><div aria-hidden="true" className="pointer-events-none absolute -right-40 -top-32 h-[34rem] w-[34rem] rounded-full bg-gold/10 blur-[120px]" /><div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:px-8"><div className="space-y-6 lg:col-span-7"><span className="inline-flex items-center gap-2 rounded-full border border-gold/40 bg-charcoal px-4 py-1.5 text-xs font-bold uppercase tracking-[0.25em] text-gold"><Sparkles className="h-3.5 w-3.5" />EVERYTHING. SMARTER.</span><h1 className="font-display text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl">Global Luxury &amp; Smart Commerce, <span className="text-gold">Reimagined.</span></h1><p className="max-w-2xl text-base leading-relaxed text-silver">Discover verified physical craftsmanship and instant digital resources from global merchants—displayed in INR, USD, AED, and SAR with transparent marketplace governance.</p><div className="flex flex-wrap gap-4 pt-2"><a href="#trending" className="inline-flex items-center gap-2 rounded-xl bg-gold px-7 py-3.5 text-sm font-bold text-obsidian transition-colors hover:bg-gold-light"><span>Explore Catalog</span><ArrowRight className="h-4 w-4" /></a><a href="#sell" className="inline-flex items-center gap-2 rounded-xl border border-gold/40 bg-charcoal px-7 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-charcoal-light">Become a Seller</a></div></div><div className="lg:col-span-5"><div className="space-y-4 rounded-3xl border border-gold/35 bg-charcoal p-6"><img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80" alt="SMARTORA flagship showcase" className="h-72 w-full rounded-2xl object-cover" /><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-silver"><span className="inline-flex items-center gap-1.5 font-semibold text-gold"><ShieldCheck className="h-4 w-4" />Physical + Digital Ready</span><span>Display currencies: INR • USD • AED • SAR</span></div></div></div></div></section>
+    <section id="categories" className="mx-auto max-w-7xl space-y-8 px-4 py-16 sm:px-6 lg:px-8"><div className="flex flex-wrap items-end justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Curated Departments</span><h2 className="mt-1 font-display text-3xl font-bold">Featured Categories</h2></div><button type="button" onClick={() => setSelectedCategory('ALL')} className={`rounded-full border px-4 py-2 text-xs font-bold ${selectedCategory === 'ALL' ? 'border-gold bg-gold text-obsidian' : 'border-white/15 bg-charcoal text-silver'}`}>All Categories</button></div><div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">{CATEGORIES.map((cat) => { const active = selectedCategory === cat.name; return <button key={cat.id} type="button" onClick={() => setSelectedCategory(active ? 'ALL' : cat.name)} aria-pressed={active} className={`overflow-hidden rounded-2xl border bg-charcoal text-left transition-all ${active ? 'border-gold ring-1 ring-gold' : 'border-white/10 hover:border-gold/40'}`}><img src={cat.image} alt={cat.name} loading="lazy" className="h-36 w-full object-cover" /><div className="p-4"><h3 className="font-display text-base font-bold text-white">{cat.name}</h3><p className="mt-1 text-xs text-silver">{cat.tagline}</p></div></button>; })}</div></section>
+    <section id="trending" className="mx-auto max-w-7xl space-y-8 px-4 py-16 sm:px-6 lg:px-8"><div className="flex flex-wrap items-end justify-between gap-4"><div><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Trending • Best Sellers • New Arrivals</span><h2 className="mt-1 font-display text-3xl font-bold">{selectedCategory === 'ALL' ? 'Curated Marketplace Picks' : selectedCategory}</h2></div><p className="text-xs text-silver">Showing {visibleProducts.length} demo items (live DB catalog in Phase 5)</p></div>{visibleProducts.length ? <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">{visibleProducts.map((product) => <ProductCard key={product.id} product={product} />)}</div> : <p className="rounded-2xl border border-white/10 bg-charcoal p-8 text-center text-silver">No demo products match. Try a different search or category.</p>}</section>
+    <section className="border-y border-white/10 bg-charcoal py-14"><div className="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8"><p className="text-center text-xs font-bold uppercase tracking-[0.25em] text-gold">Featured Global Brands &amp; Studios</p><div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-3 lg:grid-cols-6">{FEATURED_BRANDS.map((brand) => <div key={brand} className="rounded-xl border border-white/10 bg-obsidian px-3 py-4 font-display text-xs font-bold tracking-widest text-silver transition-colors hover:border-gold/40 hover:text-gold">{brand}</div>)}</div></div></section>
+    <section id="digital" className="mx-auto max-w-7xl space-y-8 px-4 py-16 sm:px-6 lg:px-8"><div><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Instant Digital Deliverables</span><h2 className="mt-1 font-display text-3xl font-bold">Digital Templates, Playbooks &amp; Software</h2></div><div className="grid grid-cols-1 gap-6 md:grid-cols-2">{digitalProducts.map((item) => <ProductCard key={item.id} product={item} />)}</div></section>
+    <section id="luxury" className="mx-auto max-w-7xl space-y-8 px-4 py-16 sm:px-6 lg:px-8"><div><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Collector Editions</span><h2 className="mt-1 font-display text-3xl font-bold">Luxury Collection</h2></div><div className="grid grid-cols-1 gap-6 md:grid-cols-3">{luxuryProducts.map((item) => <ProductCard key={item.id} product={item} />)}</div></section>
+    <section id="sell" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"><div className="grid grid-cols-1 items-center gap-8 rounded-3xl border border-gold/40 bg-charcoal p-8 sm:p-12 lg:grid-cols-12"><div className="space-y-4 lg:col-span-8"><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Merchant &amp; Creator Onboarding</span><h2 className="font-display text-3xl font-bold sm:text-4xl">Sell Physical &amp; Digital Products on SMARTORA</h2><p className="max-w-2xl text-sm text-silver">Transparent 10% platform commission on eligible completed sales. Every merchant undergoes verification before publishing products.</p><ul className="space-y-2 pt-1 text-xs text-silver"><li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-gold" />Sell physical items with SKUs/variants or protected digital downloads</li><li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-gold" />Clear seller ledger tracking and multi-currency display support</li></ul></div><div className="flex lg:col-span-4 lg:justify-end"><button type="button" onClick={() => setAuthModal({ open: true, mode: 'register' })} className="rounded-xl bg-gold px-7 py-4 text-sm font-bold text-obsidian transition-colors hover:bg-gold-light">Apply as a Seller</button></div></div></section>
+    <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8"><div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-gold/30 bg-gradient-to-r from-charcoal via-charcoal-light to-charcoal p-6 sm:flex-row sm:p-8"><div><span className="text-xs font-bold uppercase tracking-widest text-gold">Special Member Offers</span><h3 className="mt-1 font-display text-xl font-bold">Bundle Digital Playbooks &amp; Hardware Essentials</h3></div><a href="#digital" className="shrink-0 rounded-xl bg-gold px-5 py-3 text-xs font-bold text-obsidian hover:bg-gold-light">View Digital Releases</a></div></section>
+    <section className="border-t border-white/10 bg-charcoal py-14"><div className="mx-auto max-w-3xl space-y-4 px-4 text-center"><span className="text-xs font-bold uppercase tracking-[0.25em] text-gold">SMARTORA Dispatch</span><h2 className="font-display text-2xl font-bold sm:text-3xl">Receive New Releases &amp; Creator Drops</h2><form onSubmit={handleNewsletter} className="mx-auto flex max-w-md flex-col gap-3 pt-2 sm:flex-row"><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email address" aria-label="Email for demo newsletter signup" className="flex-1 rounded-xl border border-white/15 bg-obsidian px-4 py-3 text-sm text-white focus:border-gold focus:outline-none" /><button type="submit" className="rounded-xl bg-gold px-6 py-3 text-sm font-bold text-obsidian hover:bg-gold-light">Subscribe</button></form><p className="text-[11px] text-silver">Demo interaction only; no email is stored or sent.</p></div></section>
+  </main><footer className="border-t border-white/10 bg-obsidian py-12 text-xs text-silver"><div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 sm:px-6 md:grid-cols-4 lg:px-8"><div className="space-y-2"><p className="font-display text-xl font-bold tracking-[0.2em] text-gold">SMARTORA</p><p className="text-[11px] uppercase tracking-widest text-white">EVERYTHING. SMARTER.</p><p className="pt-2 leading-relaxed">Global multi-vendor commerce platform for physical goods and digital creators.</p></div><div><p className="mb-3 font-bold uppercase tracking-wider text-white">Marketplace</p><ul className="space-y-2"><li><a href="#categories" className="hover:text-gold">Categories</a></li><li><a href="#trending" className="hover:text-gold">Trending &amp; Best Sellers</a></li><li><a href="#digital" className="hover:text-gold">Digital Products</a></li><li><a href="#luxury" className="hover:text-gold">Luxury Collection</a></li></ul></div><div><p className="mb-3 font-bold uppercase tracking-wider text-white">Merchants &amp; Buyers</p><ul className="space-y-2"><li><a href="#sell" className="hover:text-gold">Become a Seller</a></li><li><button type="button" onClick={() => setAuthModal({ open: true, mode: 'login' })} className="hover:text-gold">Account Sign In</button></li><li><span className="text-silver/70">10% standard demo commission</span></li></ul></div><div className="space-y-2"><p className="mb-3 font-bold uppercase tracking-wider text-white">Global Display</p><p className="inline-flex items-center gap-1.5 text-white"><Globe className="h-4 w-4 text-gold" />INR • USD • AED • SAR</p><p className="pt-2 text-[11px] text-silver/75">Rates and products are demo data. Live checkout, verified payments, shipping, and international availability are not configured.</p></div></div></footer></div>;
 }
