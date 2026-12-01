@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { users } from '@/db/schema';
 import { createUserSession, hashPassword } from '@/lib/auth';
-import { require } from 'zod';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordAuditLog } from '@/lib/dal';
 
