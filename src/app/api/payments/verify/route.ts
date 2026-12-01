@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const user = await requireSession();
-    const body = await req.json().catch(() => null);
+    const body = await req.json().catch(() => null) as Record<string, unknown> | null;
     if (
       !body ||
       typeof body.paymentId !== 'string' ||
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
 
       statements.push(
         binding
-          .prepare("INSERT INTO commissions (id, order_id, order_item_id, seller_id, commission_rate_bps, gross_minor, platform_fee_minor, seller_net_minor, status, created_at) VALUES (?, ?, ?, ?, 1000, ?, ?, ?, 'RECORDED', ?)")
+          .prepare("INSERT INTO commissions (id, order_id, order_item_id, seller_id, commission_rate_bps, gross_minor, platform_fee_minor, seller_net_minor, status, created_at) VALUES (?, ?, ?, ?, 1000, ?, ?, ?, 'PENDING', ?)")
           .bind(crypto.randomUUID(), order.id, item.id, item.sellerId, item.lineTotalMinor, feeMinor, sellerNetMinor, now)
       );
     }
@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
     for (const [sellerId, amountMinor] of sellerNets) {
       statements.push(
         binding
-          .prepare("INSERT INTO seller_ledgers (id, seller_id, order_id, payout_id, entry_type, amount_minor, currency, note, created_at) VALUES (?, ?, ?, NULL, 'SALE_CREDIT', ?, ?, 'Net proceeds from paid order', ?)")
+          .prepare("INSERT INTO seller_ledgers (id, seller_id, order_id, payout_id, entry_type, amount_minor, currency, note, created_at) VALUES (?, ?, ?, NULL, 'SALE_CREDIT', ?, ?, 'Net proceeds from test-mode sale', ?)")
           .bind(crypto.randomUUID(), sellerId, order.id, amountMinor, order.currency, now)
       );
     }
