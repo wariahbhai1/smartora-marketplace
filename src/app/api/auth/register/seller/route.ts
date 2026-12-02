@@ -6,6 +6,7 @@ import { sellers, stores, users } from '@/db/schema';
 import { prepareUserSession, hashPassword } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordAuditLog } from '@/lib/dal';
+import { DEFAULT_COMMISSION_RATE_BPS } from '@/lib/commission';
 
 const sellerRegistrationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
@@ -59,58 +60,35 @@ export async function POST(req: NextRequest) {
     const preparedSession = await prepareUserSession(userId);
     const now = new Date().toISOString();
 
-    // D1 batch is atomic: account, seller, store, and session rows commit together.
     await db.batch([
       db.insert(users).values({
-        id: userId,
-        email,
-        passwordHash: hashHex,
-        passwordSalt: saltHex,
-        fullName: parsed.data.fullName,
-        countryCode: parsed.data.countryCode,
-        preferredCurrency: 'INR',
-        role: 'SELLER',
-        isActive: true,
-        createdAt: now,
-        updatedAt: now,
+        id: userId, email, passwordHash: hashHex, passwordSalt: saltHex,
+        fullName: parsed.data.fullName, countryCode: parsed.data.countryCode,
+        preferredCurrency: 'INR', role: 'SELLER', isActive: true,
+        createdAt: now, updatedAt: now,
       }),
       db.insert(sellers).values({
-        id: sellerId,
-        userId,
-        businessName: parsed.data.businessName,
-        businessType: 'INDIVIDUAL',
-        countryCode: parsed.data.countryCode,
-        payoutCurrency: 'INR',
-        commissionRateBps: 1000,
-        kycStatus: 'PENDING',
-        createdAt: now,
-        updatedAt: now,
+        id: sellerId, userId, businessName: parsed.data.businessName,
+        businessType: 'INDIVIDUAL', countryCode: parsed.data.countryCode,
+        payoutCurrency: 'INR', commissionRateBps: DEFAULT_COMMISSION_RATE_BPS,
+        kycStatus: 'PENDING', createdAt: now, updatedAt: now,
       }),
       db.insert(stores).values({
-        id: storeId,
-        sellerId,
-        storeName: parsed.data.storeName,
-        slug: makeStoreSlug(parsed.data.storeName, userId),
-        isActive: false,
-        createdAt: now,
-        updatedAt: now,
+        id: storeId, sellerId, storeName: parsed.data.storeName,
+        slug: makeStoreSlug(parsed.data.storeName, userId), isActive: false,
+        createdAt: now, updatedAt: now,
       }),
       preparedSession.insert,
     ]);
     preparedSession.setCookie();
 
     await recordAuditLog({
-      actorUserId: userId,
-      action: 'SELLER_REGISTERED',
-      targetType: 'SELLER',
-      targetId: sellerId,
-      metadata: { storeName: parsed.data.storeName, kycStatus: 'PENDING' },
-      ipAddress: ip,
+      actorUserId: userId, action: 'SELLER_REGISTERED', targetType: 'SELLER', targetId: sellerId,
+      metadata: { storeName: parsed.data.storeName, kycStatus: 'PENDING' }, ipAddress: ip,
     });
 
     return NextResponse.json({
-      ok: true,
-      redirectTo: '/seller/dashboard',
+      ok: true, redirectTo: '/seller/dashboard',
       user: { id: userId, email, fullName: parsed.data.fullName, role: 'SELLER' },
       seller: { id: sellerId, storeId, kycStatus: 'PENDING' },
     }, { status: 201 });

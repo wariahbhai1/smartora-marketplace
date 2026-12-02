@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { sellers, stores } from '@/db/schema';
 import { getCurrentUser } from '@/lib/auth';
+import { getMarketplaceCommissionRateBps } from '@/lib/commission';
 import SellerDashboardClient from '@/components/seller/SellerDashboardClient';
 
 export default async function SellerDashboardPage() {
@@ -14,6 +15,7 @@ export default async function SellerDashboardPage() {
   const [seller] = await db.select().from(sellers).where(eq(sellers.userId, user.id)).limit(1);
   if (!seller) redirect('/seller/register');
   const [store] = await db.select().from(stores).where(eq(stores.sellerId, seller.id)).limit(1);
+  const commissionRateBps = await getMarketplaceCommissionRateBps();
 
   return <SellerDashboardClient
     fullName={user.fullName}
@@ -21,5 +23,6 @@ export default async function SellerDashboardPage() {
     businessName={seller.businessName}
     storeName={store?.storeName ?? seller.businessName}
     status={seller.kycStatus}
+    commissionRateBps={commissionRateBps}
   />;
 }

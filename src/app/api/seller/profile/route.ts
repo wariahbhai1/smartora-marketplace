@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb } from '@/db';
 import { sellers, stores } from '@/db/schema';
 import { AuthError, recordAuditLog, requireRole } from '@/lib/dal';
+import { DEFAULT_COMMISSION_RATE_BPS } from '@/lib/commission';
 
 const sellerProfileSchema = z.object({
   businessName: z.string().trim().min(2).max(150),
@@ -52,9 +53,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
     }
     const parsed = sellerProfileSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: 'Please provide valid business and store details.' }, { status: 400 });
-    }
+    if (!parsed.success) return NextResponse.json({ error: 'Please provide valid business and store details.' }, { status: 400 });
 
     const db = getDb();
     const now = new Date().toISOString();
@@ -66,50 +65,34 @@ export async function POST(req: NextRequest) {
     if (existingSellers[0]) {
       sellerId = existingSellers[0].id;
       await db.update(sellers).set({
-        businessName,
-        businessType: parsed.data.businessType,
-        taxId: parsed.data.taxId || null,
-        countryCode: parsed.data.countryCode.toUpperCase(),
-        payoutCurrency: parsed.data.payoutCurrency,
-        kycStatus: 'PENDING',
-        approvedBy: null,
-        approvedAt: null,
-        updatedAt: now,
+        businessName, businessType: parsed.data.businessType, taxId: parsed.data.taxId || null,
+        countryCode: parsed.data.countryCode.toUpperCase(), payoutCurrency: parsed.data.payoutCurrency,
+        kycStatus: 'PENDING', approvedBy: null, approvedAt: null, updatedAt: now,
       }).where(eq(sellers.id, sellerId));
-
       const existingStores = await db.select().from(stores).where(eq(stores.sellerId, sellerId)).limit(1);
       if (existingStores[0]) {
         await db.update(stores).set({
-          storeName,
-          description: parsed.data.description || null,
-          logoUrl: parsed.data.logoUrl || null,
-          isActive: false,
-          updatedAt: now,
+          storeName, description: parsed.data.description || null, logoUrl: parsed.data.logoUrl || null,
+          isActive: false, updatedAt: now,
         }).where(eq(stores.id, existingStores[0].id));
       } else {
         await db.insert(stores).values({
-          id: crypto.randomUUID(), sellerId, storeName,
-          slug: slugifyStore(storeName, user.id),
-          logoUrl: parsed.data.logoUrl || null,
-          description: parsed.data.description || null,
+          id: crypto.randomUUID(), sellerId, storeName, slug: slugifyStore(storeName, user.id),
+          logoUrl: parsed.data.logoUrl || null, description: parsed.data.description || null,
           isActive: false, createdAt: now, updatedAt: now,
         });
       }
     } else {
       sellerId = crypto.randomUUID();
       await db.insert(sellers).values({
-        id: sellerId, userId: user.id, businessName,
-        businessType: parsed.data.businessType,
-        taxId: parsed.data.taxId || null,
-        countryCode: parsed.data.countryCode.toUpperCase(),
-        payoutCurrency: parsed.data.payoutCurrency,
-        commissionRateBps: 1000, kycStatus: 'PENDING', createdAt: now, updatedAt: now,
+        id: sellerId, userId: user.id, businessName, businessType: parsed.data.businessType,
+        taxId: parsed.data.taxId || null, countryCode: parsed.data.countryCode.toUpperCase(),
+        payoutCurrency: parsed.data.payoutCurrency, commissionRateBps: DEFAULT_COMMISSION_RATE_BPS,
+        kycStatus: 'PENDING', createdAt: now, updatedAt: now,
       });
       await db.insert(stores).values({
-        id: crypto.randomUUID(), sellerId, storeName,
-        slug: slugifyStore(storeName, user.id),
-        logoUrl: parsed.data.logoUrl || null,
-        description: parsed.data.description || null,
+        id: crypto.randomUUID(), sellerId, storeName, slug: slugifyStore(storeName, user.id),
+        logoUrl: parsed.data.logoUrl || null, description: parsed.data.description || null,
         isActive: false, createdAt: now, updatedAt: now,
       });
     }
